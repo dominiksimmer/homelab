@@ -14,7 +14,7 @@ I run this primarily to learn security and the tooling around it hands-on — an
 - **Edge/DNS:** Pi-hole + Unbound (filtering + recursive resolution)
 - **IDS:** Suricata in detect mode on the LAN
 - **Remote access:** Tailscale (subnet router on a Raspberry Pi 5)
-- **Wi-Fi:** OpenWRT AP; EdgeCore EAP101-T (TIP OpenWiFi) under evaluation
+- **Wi-Fi:** TekLager AX820 — open-source WiFi 6 (802.11ax) AP running OpenWRT
 
 ---
 
@@ -33,7 +33,7 @@ flowchart TB
     subgraph TRUSTED["Trusted LAN"]
         PHX["phoenix · Debian<br/>Docker service stack"]
         PI["Pi 5 · capybara<br/>Tailscale subnet router + Zigbee bridge"]
-        AP["OpenWRT AP · LAN SSID"]
+        AP["AX820 · OpenWRT AP · LAN SSID"]
     end
 
     subgraph ISO["Isolated segment · planned"]
@@ -65,7 +65,7 @@ flowchart TB
 | Services | Debian "phoenix" (VM auf Proxmox) |
 | Edge-Dienste / Zigbee | Raspberry Pi 5 "capybara" |
 | Switch | Zyxel XMG-108HP |
-| Access Point | OpenWRT AP · EdgeCore EAP101-T (Eval) |
+| Access Point | TekLager AX820 (WiFi 6, OpenWRT) |
 
 ---
 
@@ -113,5 +113,4 @@ This repository intentionally omits public IPs, keys, and exact internal topolog
 ## Roadmap
 
 - Implement VLAN-based segmentation to enforce the IoT trust boundary at the network layer
-- Finish evaluating the EdgeCore EAP101-T on TIP OpenWiFi
 - Roll out the dedicated IoT SSID for WPA3-incompatible devices
