@@ -12,6 +12,7 @@ I run this primarily to learn security and the tooling around it hands-on, and t
 - **Firewall/Router:** OPNsense (VM, with dedicated NICs passed through)
 - **Services host:** Debian "phoenix" running a Docker stack, data on a LUKS-encrypted disk
 - **DNS:** Pi-hole + Unbound on a Raspberry Pi 5 (filtering + recursive resolution)
+- **Reverse proxy:** Nginx Proxy Manager on the Raspberry Pi 5 (TLS termination)
 - **IDS:** Suricata in detect mode on the LAN
 - **Remote access:** Tailscale (subnet router on the Raspberry Pi 5)
 - **Wi-Fi:** TekLager AX820, an open-source WiFi 6 (802.11ax) AP running OpenWRT
@@ -34,7 +35,7 @@ flowchart TB
 
     subgraph TRUSTED["Trusted LAN"]
         PHX["phoenix · Debian<br/>Docker service stack<br/>LUKS-encrypted data disk"]
-        PI["Pi 5 · capybara<br/>Pi-hole + Unbound<br/>Tailscale subnet router + Zigbee bridge"]
+        PI["Pi 5 · capybara<br/>Pi-hole + Unbound · Nginx Proxy Manager<br/>Tailscale subnet router + Zigbee bridge"]
         AP["AX820 · OpenWRT AP · LAN SSID"]
     end
 
@@ -66,7 +67,7 @@ flowchart TB
 | Hypervisor host | Lenovo M920q |
 | Router/Firewall | OPNsense VM (Intel i226-V NICs, passthrough) |
 | Services | Debian "phoenix" (VM on Proxmox) |
-| DNS / Remote access / Zigbee | Raspberry Pi 5 "capybara" |
+| DNS / Reverse proxy / Remote access / Zigbee | Raspberry Pi 5 "capybara" |
 | Switch | Zyxel XMG-108HP |
 | Access point | TekLager AX820 (WiFi 6, OpenWRT) |
 | UPS | Eaton Ellipse PRO 650 |
@@ -101,13 +102,12 @@ Docker stack on phoenix:
 
 | Service | Purpose |
 |---------|---------|
-| Nginx Proxy Manager | Reverse proxy + TLS termination (Let's Encrypt) |
 | Home Assistant | Automation / Zigbee (SONOFF ZBDongle-E via ser2net on capybara) |
 | Jellyfin | Media |
 | Komga | Comics/manga server |
 | FreshRSS | Self-hosted RSS reader |
 
-**TLS.** Nginx Proxy Manager terminates TLS for hosted services, issuing Let's Encrypt certificates so everything is served over verified HTTPS. Nothing is published to the public internet; services are reachable only on the LAN or over the tailnet. A DuckDNS hostname exists only to obtain certificates via DNS validation, not to expose anything inbound.
+**TLS.** Nginx Proxy Manager runs on the Raspberry Pi, next to DNS, and terminates TLS for the services on phoenix, issuing Let's Encrypt certificates so everything is served over verified HTTPS. Nothing is published to the public internet; services are reachable only on the LAN or over the tailnet. A DuckDNS hostname exists only to obtain certificates via DNS validation, not to expose anything inbound.
 
 ---
 
