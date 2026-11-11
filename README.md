@@ -15,8 +15,10 @@ I run this primarily to learn security and the tooling around it hands-on, and t
 - **Reverse proxy:** Nginx Proxy Manager on the Raspberry Pi 5 (TLS termination)
 - **IDS:** Suricata in detect mode on the LAN
 - **Remote access:** Tailscale (subnet router on the Raspberry Pi 5)
+- **Backups:** Proxmox Backup Server (VM-level) + restic (file-level), on a LUKS-encrypted dedicated disk
 - **Wi-Fi:** TekLager AX820, an open-source WiFi 6 (802.11ax) AP running OpenWRT
 - **Power:** Eaton Ellipse PRO 650 UPS
+- **Rack:** self-built 3D-printed 10-inch rack
 
 ---
 
@@ -70,7 +72,17 @@ flowchart TB
 | DNS / Reverse proxy / Remote access / Zigbee | Raspberry Pi 5 "capybara" |
 | Switch | Zyxel XMG-108HP |
 | Access point | TekLager AX820 (WiFi 6, OpenWRT) |
+| Backup storage | Dedicated external HDD (LUKS-encrypted) |
 | UPS | Eaton Ellipse PRO 650 |
+| Rack | 3D-printed 10-inch rack |
+
+---
+
+## Rack & Cooling
+
+Everything lives in a 3D-printed 10-inch rack on a self-designed base that houses the UPS lying flat. All network cabling runs through a patch panel. The M920q shipped with a single NIC. I added a dual i226-V card and printed its rear bracket from a Printables model I adapted in FreeCAD.
+
+The external backup/storage HDDs ran at 57–59 °C, uncomfortably hot for spinning disks, even after the move into the rack. With three rack fans they now sit at around 44 °C (one fan alone: about 48 °C).
 
 ---
 
@@ -80,7 +92,7 @@ flowchart TB
 
 **Segmentation.** IoT devices often come from less-established vendors, ship with weaker security and are a common target for compromise and botnet recruitment. The goal is to isolate them so a compromised device can't reach the rest of the network: the IoT segment should know nothing about the rest. *VLAN-based segmentation is planned, not yet implemented.*
 
-**DNS.** Pi-hole on the Raspberry Pi filters network-wide. Unbound sits behind it and resolves recursively, straight from the root servers, instead of forwarding to a third-party upstream. Upstream resolvers ultimately query the roots too; Unbound just removes the middleman and keeps my full query stream private. Trade-off: a cold cache makes the first lookups slower.
+**DNS.** Pi-hole on the Raspberry Pi filters network-wide. Unbound sits behind it and resolves recursively, straight from the root servers, instead of forwarding to a third-party upstream. Upstream resolvers ultimately query the roots too; Unbound just removes the middleman and keeps my full query stream private. Downside: with a cold cache, the first lookups are slower.
 
 **Host hardening.** All infrastructure uses SSH key-based authentication with passwords disabled.
 
@@ -88,9 +100,25 @@ flowchart TB
 
 **Remote access.** Access from outside goes through a Tailscale tailnet (WireGuard-based) instead of port-forwarding services to the public internet. My public IP exposes no inbound ports: devices authenticate into the mesh and connections are brokered by Tailscale, which keeps the public attack surface minimal. Beyond reaching internal services, this lets me carry my own trusted, encrypted network layer with me. On untrusted networks (café, train, public Wi-Fi) traffic routes through my own infrastructure via the subnet router, and I can still use my own DNS filtering (Pi-hole + Unbound) remotely.
 
-**Encryption at rest.** The data disk on phoenix is LUKS-encrypted, and all Docker data and volumes live on it. It unlocks at boot with a keyfile through a custom systemd unit (`crypt-server.service`), so services come back up after a reboot or power loss without manual input. The trade-off is deliberate: because the key is stored on the system, this protects the data disk on its own (for example a removed or disposed disk), not a stolen machine as a whole.
+**Encryption at rest.** The data disk on phoenix is LUKS-encrypted, and all Docker data and volumes live on it. It unlocks at boot with a keyfile through a custom systemd unit (`crypt-server.service`), so services come back up after a reboot or power loss without manual input. Because the key is stored on the system, this protects the data disk on its own (for example a removed or disposed disk), not a stolen machine as a whole.
 
 **Power.** Everything runs behind a UPS, so short power cuts don't take the network down or corrupt running VMs.
+
+---
+
+## Backups
+
+Two separate tools, both writing to a dedicated LUKS-encrypted disk attached to the Proxmox host.
+
+**VMs: Proxmox Backup Server.** Both VMs (OPNsense and phoenix) are backed up every night at 02:00 and kept as 7 daily, 4 weekly and 6 monthly snapshots. Proxmox VE writes to PBS with an API token that can create backups but not delete them; pruning and garbage collection only run on the PBS side. Every Sunday a verify job reads new snapshots back and checks each chunk against its hash, and re-checks older ones after 30 days, so corruption on the disk shows up before I actually need a restore.
+
+**Service data: restic.** At 03:00 a systemd timer backs up the data directory on phoenix (configs and databases, without media and caches). Jellyfin, Komga and FreshRSS keep SQLite databases there, so the script stops those containers during the run, and a `trap` starts them again even if restic fails. restic sends the data to a rest-server on the Proxmox host over TLS. It runs as an unprivileged user in `--append-only` mode: a compromised phoenix could add new backups, but not delete or overwrite existing ones.
+
+**Wrong-disk protection.** The empty mount point is marked immutable (`chattr +i`), so if the backup disk isn't mounted, jobs fail instead of quietly filling the system SSD.
+
+**Restore tested.** I restored a restic snapshot into a temporary directory and diffed it against the live data: identical.
+
+**Limits.** All of this sits on one disk in the same machine it protects. It covers mistakes, broken upgrades and a compromised service, not losing the M920q itself. There are no failure notifications yet, so for now I check the job logs by hand.
 
 ---
 
@@ -103,6 +131,7 @@ Docker stack on phoenix:
 | Service | Purpose |
 |---------|---------|
 | Home Assistant | Automation / Zigbee (SONOFF ZBDongle-E via ser2net on capybara) |
+| ESPHome | Firmware/management for DIY ESP32 sensor nodes (e.g. a self-soldered CO₂/temperature/humidity sensor feeding Home Assistant) |
 | Jellyfin | Media |
 | Komga | Comics/manga server |
 | FreshRSS | Self-hosted RSS reader |
@@ -119,7 +148,12 @@ This repository intentionally omits public IPs, keys and exact internal topology
 
 ## Roadmap
 
+- Add a second node (Ryzen 7 5800H NAS board) for storage and services; the M920q stays dedicated to routing/firewalling
+- Deploy Wazuh as a SIEM on the new node to centralize logs and alerts, alongside Suricata
+- Run regular vulnerability scans with OpenVAS (Greenbone)
+- Move the backup datastore to the second node
+- Set up notifications for failed backup jobs
+- Add server-side retention (`forget --prune`) for the restic repository
+- Establish a patch-management routine for the Docker stack (backup → update → verify)
 - Implement VLAN-based segmentation to enforce the IoT trust boundary at the network layer
 - Roll out the dedicated IoT SSID for WPA3-incompatible devices
-- Add a backup strategy for the data disk
-- Move everything into a 3D-printed 10-inch rack with a patch panel for clean cabling
